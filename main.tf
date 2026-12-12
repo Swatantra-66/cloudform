@@ -1,12 +1,5 @@
-data "aws_vpc" "default" {
-  default = true
-}
-
-data "aws_subnets" "default" {
-  filter {
-    name   = "vpc-id"
-    values = [data.aws_vpc.default.id]
-  }
+locals {
+  name_prefix = "${var.app_name}-${var.environment}"
 }
 
 data "aws_availability_zones" "available" {
@@ -28,101 +21,57 @@ data "aws_ami" "amazon_linux" {
   }
 }
 
-data "aws_caller_identity" "current" {}
+# Tier 1-3 Networking: VPC, Public, Private App, and Private DB Subnets
+module "vpc" {
+  source = "./modules/vpc"
 
-resource "aws_security_group" "web" {
-  name        = "${var.app_name}-${var.environment}-web-sg"
-  description = "Security group for ${var.app_name} web servers in ${var.environment}"
-  vpc_id      = data.aws_vpc.default.id
-
-  ingress {
-    description = "Allow inbound HTTP"
-    from_port   = 80
-    to_port     = 80
-    protocol    = "tcp"
-    cidr_blocks = var.allowed_http_cidr
-  }
-
-  ingress {
-    description = "Allow inbound SSH"
-    from_port   = 22
-    to_port     = 22
-    protocol    = "tcp"
-    cidr_blocks = ["10.0.0.0/16"]
-  }
-
-  egress {
-    description = "Allow all outbound traffic"
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-
-  tags = {
-    Name        = "${var.app_name}-${var.environment}-web-sg"
-    Environment = var.environment
-  }
+  name_prefix              = local.name_prefix
+  vpc_cidr                 = var.vpc_cidr
+  azs                      = slice(data.aws_availability_zones.available.names, 0, 2)
+  public_subnet_cidrs      = var.public_subnet_cidrs
+  private_app_subnet_cidrs = var.private_app_subnet_cidrs
+  private_db_subnet_cidrs  = var.private_db_subnet_cidrs
 }
 
-resource "aws_instance" "web" {
-  count                  = var.instance_count
-  ami                    = data.aws_ami.amazon_linux.id
+# Tier 1 (Presentation): Application Load Balancer in Public Subnets
+module "alb" {
+  source = "./modules/alb"
+
+  name_prefix       = local.name_prefix
+  vpc_id            = module.vpc.vpc_id
+  public_subnet_ids = module.vpc.public_subnet_ids
+}
+
+# Tier 2 (Application): Auto Scaling Group in Private App Subnets
+module "compute" {
+  source = "./modules/compute"
+
+  depends_on = [module.vpc]
+
+  name_prefix            = local.name_prefix
+  vpc_id                 = module.vpc.vpc_id
+  private_app_subnet_ids = module.vpc.private_app_subnet_ids
+  alb_security_group_id  = module.alb.alb_security_group_id
+  target_group_arn       = module.alb.target_group_arn
+  ami_id                 = data.aws_ami.amazon_linux.id
   instance_type          = var.instance_type
-  monitoring             = var.enable_detailed_monitoring
-  vpc_security_group_ids = [aws_security_group.web.id]
-
-  # Dynamically balance instances across available subnets
-  subnet_id = element(data.aws_subnets.default.ids, count.index % length(data.aws_subnets.default.ids))
-
-  user_data = <<-EOF
-              #!/bin/bash
-              echo "<h1>Deployed via Terraform | Environment: ${var.environment} | Instance: ${count.index + 1}</h1>" > index.html
-              python3 -m http.server 80 &
-              EOF
-
-  root_block_device {
-    volume_size = var.environment == "prod" ? 50 : 20
-    volume_type = "gp3"
-    encrypted   = true
-    tags = {
-      Name        = "${var.app_name}-${var.environment}-root-${count.index + 1}"
-      Environment = var.environment
-    }
-  }
-
-  tags = {
-    Name        = "${var.app_name}-${var.environment}-instance-${count.index + 1}"
-    Environment = var.environment
-    Workspace   = terraform.workspace
-    Role        = "WebServer"
-  }
+  min_size               = var.min_size
+  max_size               = var.max_size
+  desired_capacity       = var.desired_capacity
+  enable_monitoring      = var.enable_monitoring
 }
 
-resource "aws_s3_bucket" "app_storage" {
-  bucket = "${var.app_name}-${var.environment}-${data.aws_caller_identity.current.account_id}-assets"
+# Tier 3 (Database): RDS PostgreSQL in Private DB Subnets
+module "database" {
+  source = "./modules/database"
 
-  tags = {
-    Name        = "${var.app_name}-${var.environment}-assets"
-    Environment = var.environment
-    Workspace   = terraform.workspace
-  }
-}
-
-resource "aws_s3_bucket_versioning" "app_storage_versioning" {
-  bucket = aws_s3_bucket.app_storage.id
-
-  versioning_configuration {
-    status = var.environment == "prod" ? "Enabled" : "Suspended"
-  }
-}
-
-resource "aws_s3_bucket_server_side_encryption_configuration" "app_storage_encryption" {
-  bucket = aws_s3_bucket.app_storage.id
-
-  rule {
-    apply_server_side_encryption_by_default {
-      sse_algorithm = "AES256"
-    }
-  }
+  name_prefix           = local.name_prefix
+  vpc_id                = module.vpc.vpc_id
+  private_db_subnet_ids = module.vpc.private_db_subnet_ids
+  app_security_group_id = module.compute.app_security_group_id
+  db_username           = var.db_username
+  db_password           = var.db_password
+  instance_class        = var.db_instance_class
+  allocated_storage     = var.db_allocated_storage
+  multi_az              = var.db_multi_az
 }

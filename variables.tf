@@ -1,51 +1,96 @@
 variable "aws_region" {
-  description = "AWS region for infrastructure deployment"
+  description = "AWS region to deploy resources"
   type        = string
   default     = "ap-south-1"
 }
 
-variable "environment" {
-  description = "Target environment name (dev or prod)"
+variable "app_name" {
+  description = "Application name"
   type        = string
-
-  validation {
-    condition     = contains(["dev", "prod"], var.environment)
-    error_message = "Environment must be either 'dev' or 'prod'."
-  }
+  default     = "cloudform"
 }
 
-variable "app_name" {
-  description = "Name of the application or workload"
+variable "environment" {
+  description = "Deployment environment (dev or prod)"
   type        = string
-  default     = "cloudstore"
+}
+
+variable "vpc_cidr" {
+  description = "CIDR block for the VPC"
+  type        = string
+  default     = "10.0.0.0/16"
+}
+
+variable "public_subnet_cidrs" {
+  description = "CIDR blocks for public subnets"
+  type        = list(string)
+  default     = ["10.0.1.0/24", "10.0.2.0/24"]
+}
+
+variable "private_app_subnet_cidrs" {
+  description = "CIDR blocks for private application subnets"
+  type        = list(string)
+  default     = ["10.0.11.0/24", "10.0.12.0/24"]
+}
+
+variable "private_db_subnet_cidrs" {
+  description = "CIDR blocks for private database subnets"
+  type        = list(string)
+  default     = ["10.0.21.0/24", "10.0.22.0/24"]
 }
 
 variable "instance_type" {
-  description = "EC2 instance type (e.g. t3.micro for dev, t3.small for prod)"
+  description = "EC2 instance type for the application tier"
   type        = string
-  default     = "t3.micro"
 }
 
-variable "instance_count" {
-  description = "Number of EC2 instances to launch"
+variable "min_size" {
+  description = "Minimum number of instances in ASG"
   type        = number
-  default     = 1
-
-  validation {
-    condition     = var.instance_count >= 1 && var.instance_count <= 10
-    error_message = "Instance count must be between 1 and 10."
-  }
 }
 
-variable "enable_detailed_monitoring" {
-  description = "Flag to enable detailed CloudWatch monitoring for EC2 instances"
+variable "max_size" {
+  description = "Maximum number of instances in ASG"
+  type        = number
+}
+
+variable "desired_capacity" {
+  description = "Desired number of instances in ASG"
+  type        = number
+}
+
+variable "enable_monitoring" {
+  description = "Enable detailed CloudWatch monitoring"
   type        = bool
   default     = false
 }
 
-variable "allowed_http_cidr" {
-  description = "Allowed CIDR blocks for incoming HTTP traffic"
-  type        = list(string)
-  default     = ["0.0.0.0/0"]
+variable "db_username" {
+  description = "Master username for RDS PostgreSQL"
+  type        = string
+  default     = "pgadmin"
 }
 
+variable "db_password" {
+  description = "Master password for RDS PostgreSQL"
+  type        = string
+  sensitive   = true
+}
+
+variable "db_instance_class" {
+  description = "RDS PostgreSQL instance class"
+  type        = string
+  default     = "db.t3.micro"
+}
+
+variable "db_allocated_storage" {
+  description = "Allocated storage for RDS in GB"
+  type        = number
+  default     = 20
+}
+
+variable "db_multi_az" {
+  description = "Enable Multi-AZ for RDS PostgreSQL"
+  type        = bool
+  default     = false
+}
