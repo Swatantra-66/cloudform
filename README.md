@@ -2,6 +2,8 @@
 
 A modular, production-structured **Three-Tier AWS Infrastructure** provisioned with **Terraform** (`>= 1.10.0`), featuring **S3 Remote State with native locking**, **environment-isolated workspaces (`dev` / `prod`)**, and **zero hardcoded networking IDs**.
 
+![alt text](docs/assets/cloudform.png)
+
 ---
 
 ## Architecture Overview
