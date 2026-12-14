@@ -39,7 +39,7 @@ cloudform/
 
 ---
 
-## Environment Comparison (`dev` vs. `prod`)
+## Environment Comparison (`dev` vs. `prod`) 
 
 | Parameter | Development (`dev`) | Production (`prod`) |
 |---|---|---|
